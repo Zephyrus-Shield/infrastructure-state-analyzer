@@ -1,0 +1,61 @@
+name: release-package
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Tagged Ref
+        uses: actions/checkout@v4
+
+      - name: Verify Static Integrity Before Packaging
+        run: |
+          bash -n install-ianalyzer.sh
+          bash -n gather_metrics.sh
+          python3 -m py_compile analyzer.py
+
+      - name: Install Packaging Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zip
+
+      - name: Build Deterministic Release Archives and Checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          tar --sort=name \
+              --owner=0 --group=0 --numeric-owner \
+              --exclude='.git' \
+              --exclude='.github' \
+              --exclude='.gitignore' \
+              --exclude='dist' \
+              --exclude='*.swp' \
+              -czf "dist/infrastructure-state-analyzer-${TAG}.tar.gz" .
+
+          zip -r -q "dist/infrastructure-state-analyzer-${TAG}.zip" . \
+              -x ".git/*" ".github/*" ".gitignore" "dist/*" "*.swp"
+
+          cd dist
+          sha256sum "infrastructure-state-analyzer-${TAG}.tar.gz" \
+                    "infrastructure-state-analyzer-${TAG}.zip" > SHA256SUMS.txt
+
+      - name: Publish Immutable GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          fail_on_unmatched_files: true

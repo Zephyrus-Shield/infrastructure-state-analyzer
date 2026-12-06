@@ -1,28 +1,55 @@
 name: ianalyzer-deployment-test
 
-# 1. THE TRIGGER: Wake up when code is pushed to main
 on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
-# 2. THE RUNNER: Order a fresh Ubuntu VM from the cloud
 jobs:
   test-installation:
-    runs-on: ubuntu-latest 
+    runs-on: ubuntu-latest
 
-    # 3. THE STEPS: Execute the test protocol
     steps:
-      # Step 3a: The 'git clone' command. 
-      # We use GitHub's official pre-built shortcut for this because it 
-      # automatically handles authentication and puts us in the right folder.
-      - name: Download Code
-        uses: actions/checkout@v4 
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      # Step 3b: Execute the deployment script
-      - name: Run the Installer
+      - name: Static Syntax Checks
+        run: |
+          bash -n install-ianalyzer.sh
+          bash -n gather_metrics.sh
+          python3 -m py_compile analyzer.py
+
+      - name: Test CLI Guards on Cold Host
+        run: |
+          bash install-ianalyzer.sh --help
+          ! sudo bash install-ianalyzer.sh --invalid
+          ! sudo bash install-ianalyzer.sh --update
+
+      - name: Execute Fresh Install
         run: sudo bash install-ianalyzer.sh
 
-      # Step 3c: Ask systemd if the timer is alive
-      - name: Verify Systemd Timer
-        run: systemctl status ianalyzer.timer
+      - name: Verify Group, Permissions, and Systemd Timer
+        run: |
+          getent group infra_monitoring
+          test "$(stat -c '%a' /opt/ianalyzer/gather_metrics.sh)" = "750"
+          test "$(stat -c '%a' /opt/ianalyzer/analyzer.py)" = "640"
+          systemctl is-enabled ianalyzer.timer
+          systemctl is-active ianalyzer.timer
+
+      - name: Trigger Service and Validate Telemetry Log
+        run: |
+          sudo systemctl start ianalyzer.service
+          test -s /var/log/infra_analyzer.log
+          tail -n 1 /var/log/infra_analyzer.log | python3 -m json.tool
+
+      - name: Test Update Mechanism and Hash Continuity
+        run: |
+          OLD_HASH=$(sha256sum /opt/ianalyzer/gather_metrics.sh | awk '{print $1}')
+          echo "# ci-update-marker" >> gather_metrics.sh
+          sudo bash install-ianalyzer.sh --update
+          NEW_HASH=$(sha256sum /opt/ianalyzer/gather_metrics.sh | awk '{print $1}')
+          test "$OLD_HASH" != "$NEW_HASH"
+          test -s /var/log/infra_analyzer.log
