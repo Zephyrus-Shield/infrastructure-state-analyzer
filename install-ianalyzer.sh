@@ -5,11 +5,32 @@ set -euo pipefail
 
 echo "starting deploymet of ianalyzer. . ."
 
-#Checking if the script is ruuning as a roo
+#Checking if the script is ruuning as a root
 if [[ $EUID -ne 0 ]]; then
     echo "CRITICAL: Permission Error"
     exit 1
 fi
+
+# --- UPDATE MECHANISM ---
+if if [[ "${1:-}" == "--update" ]]; then
+    echo "Updating Infrastructure State Analyzer..."
+
+    # 1. Replace the operational files
+    cp analyzer.py /opt/ianalyzer/
+    cp gather_metrics.sh /opt/ianalyzer/
+
+    # 2. Ensure permissions are correct
+    chmod 750 /opt/ianalyzer/*.sh
+    chmod 640 /opt/ianalyzer/*.py
+    chown -R root:infra_monitoring /opt/ianalyzer/
+
+    # 3. Restart the background service to load the new code
+    systemctl restart ianalyzer.timer
+
+    echo "Update complete. The updated service is now running."
+    exit 0 # Exit immediately so we do not run the fresh install logic below
+fi
+# ------------------------
 
 #Dynamically grab the user who is installing the script
 REAL_USER="${SUDO_USER:-$(whoami)}"
