@@ -11,25 +11,50 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
-# --- UPDATE MECHANISM ---
-if if [[ "${1:-}" == "--update" ]]; then
-    echo "Updating Infrastructure State Analyzer..."
-
-    # 1. Replace the operational files
-    cp analyzer.py /opt/ianalyzer/
-    cp gather_metrics.sh /opt/ianalyzer/
-
-    # 2. Ensure permissions are correct
-    chmod 750 /opt/ianalyzer/*.sh
-    chmod 640 /opt/ianalyzer/*.py
-    chown -R root:infra_monitoring /opt/ianalyzer/
-
-    # 3. Restart the background service to load the new code
-    systemctl restart ianalyzer.timer
-
-    echo "Update complete. The updated service is now running."
-    exit 0 # Exit immediately so we do not run the fresh install logic below
+# --- ARGUMENT ROUTING & UPDATE MECHANISM ---
+if [[ "$#" -gt 1 ]]; then
+    echo "Error: Too many arguments." >&2
+    echo "Usage: sudo bash $0 [--update]" >&2
+    exit 1
 fi
+
+case "${1:-}" in
+    "")
+        # Proceed to fresh install logic below
+        ;;
+    "--update")
+        if [[ ! -d "/opt/ianalyzer" ]]; then
+            echo "Error: /opt/ianalyzer not found. Run a fresh install first without --update." >&2
+            exit 1
+        fi
+
+        echo "Updating Infrastructure State Analyzer..."
+
+        # 1. Replace the operational files
+        cp analyzer.py /opt/ianalyzer/
+        cp gather_metrics.sh /opt/ianalyzer/
+
+        # 2. Ensure permissions are correct
+        chmod 750 /opt/ianalyzer/*.sh
+        chmod 640 /opt/ianalyzer/*.py
+        chown -R root:infra_monitoring /opt/ianalyzer/
+
+        # 3. Restart the background service to load the new code
+        systemctl restart ianalyzer.timer
+
+        echo "Update complete. The updated service is now running."
+        exit 0 # Exit immediately so we do not run the fresh install logic below
+        ;;
+    "-h"|"--help")
+        echo "Usage: sudo bash $0 [--update]"
+        exit 0
+        ;;
+    *)
+        echo "Error: Unknown argument '${1}'" >&2
+        echo "Usage: sudo bash $0 [--update]" >&2
+        exit 1
+        ;;
+esac
 # ------------------------
 
 #Dynamically grab the user who is installing the script
